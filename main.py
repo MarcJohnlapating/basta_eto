@@ -10,7 +10,7 @@ from pathlib import Path
 # ============ CONFIG ============
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "9179770770:AAEQmIt4y2iByo4Fbu8S18YO-6vUkASMHfg")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "7266947118"))
-OWNER_USERNAME = os.environ.get("OWNER_USERNAME", "mjpogi")  # <-- Palitan ng Telegram username mo (without @)
+OWNER_USERNAME = os.environ.get("OWNER_USERNAME", "").strip().lstrip("@")
 OUTDIR = Path("split_logs")
 PARTS_DIR = Path("parts_logs")
 SEEN_FILE = Path(".seen_lines.txt")
@@ -180,6 +180,12 @@ def process_file(path: Path):
         with open(path, "r", errors="replace") as f:
             return process_stream(f)
 
+# ---------- Owner Contact Link ----------
+def get_contact_url():
+    if OWNER_USERNAME:
+        return f"https://t.me/{OWNER_USERNAME}"
+    return f"tg://user?id={ADMIN_ID}"
+
 # ---------- Pretty UI ----------
 def build_stats():
     lines = [
@@ -215,7 +221,7 @@ def main_keyboard():
                 {"text": "❓ Help", "callback_data": "help"}
             ],
             [
-                {"text": "👤 Contact Owner", "url": f"https://t.me/{OWNER_USERNAME}"}
+                {"text": "👤 Contact Owner", "url": get_contact_url()}
             ]
         ]
     })
@@ -229,7 +235,7 @@ def bucket_keyboard():
             {"text": f"✂️ Split {b}", "callback_data": f"split:{b}"},
         ])
     rows.append([
-        {"text": "👤 Contact Owner", "url": f"https://t.me/{OWNER_USERNAME}"},
+        {"text": "👤 Contact Owner", "url": get_contact_url()},
         {"text": "⬅️ Back", "callback_data": "back"}
     ])
     return json.dumps({"inline_keyboard": rows})
@@ -268,7 +274,8 @@ def send_help(chat_id):
         "/list — list all buckets with buttons\n"
         "/get &lt;bucket&gt; — download and remove from stats\n"
         "/split &lt;bucket&gt; — split large file into &lt;19MB parts\n"
-        "/clear — wipe all outputs and dedup table\n\n"
+        "/clear — wipe all outputs and dedup table\n"
+        "/owner — contact the bot owner\n\n"
         "📌 <b>Examples</b>\n"
         "<code>/get gmail</code>\n"
         "<code>/split garena</code>\n"
@@ -279,17 +286,18 @@ def send_help(chat_id):
     )
     send_msg(chat_id, text, reply_markup=main_keyboard())
 
-def send_contact_owner(7266947118):
+def send_contact_owner(chat_id):
+    owner_display = f"@{OWNER_USERNAME}" if OWNER_USERNAME else f"<code>{ADMIN_ID}</code>"
     send_msg(chat_id,
         "👤 <b>CONTACT OWNER</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n\n"
         "Need help, found a bug, or want to request a feature?\n\n"
-        f"💬 <b>Telegram:</b> @{OWNER_USERNAME}\n"
-        f"🆔 <b>Admin ID:</b> <code>{ADMIN_ID}</code>\n\n"
+        f"🆔 <b>Admin ID:</b> <code>{ADMIN_ID}</code>\n"
+        f"💬 <b>Owner:</b> {owner_display}\n\n"
         "Tap the button below to open a direct chat with the owner.",
         reply_markup=json.dumps({
             "inline_keyboard": [[
-                {"text": "💬 Message Owner", "url": f"https://t.me/{OWNER_USERNAME}"}
+                {"text": "💬 Message Owner", "url": get_contact_url()}
             ]]
         })
     )
@@ -384,7 +392,7 @@ def main():
             for upd in r.get("result", []):
                 offset = upd["update_id"] + 1
 
-                # Callback queries (inline buttons)
+                # Inline button callback
                 if "callback_query" in upd:
                     cb = upd["callback_query"]
                     cb_id = cb["id"]
@@ -433,13 +441,13 @@ def main():
                         "If you believe this is a mistake, please contact the owner.",
                         reply_markup=json.dumps({
                             "inline_keyboard": [[
-                                {"text": "👤 Contact Owner", "url": f"https://t.me/{OWNER_USERNAME}"}
+                                {"text": "👤 Contact Owner", "url": get_contact_url()}
                             ]]
                         })
                     )
                     continue
 
-                # Document upload
+                # File upload
                 if "document" in msg:
                     doc = msg["document"]
                     fname = doc.get("file_name", "upload.txt")
@@ -483,9 +491,9 @@ def main():
                     send_start(chat_id)
                 elif text == "/help":
                     send_help(chat_id)
-                elif text == "/contact" or text == "/owner":
+                elif text in ("/owner", "/contact"):
                     send_contact_owner(chat_id)
-                elif text == "/stats" or text == "/list":
+                elif text in ("/stats", "/list"):
                     send_msg(chat_id, build_stats(), reply_markup=main_keyboard())
                 elif text == "/clear":
                     handle_clear(chat_id)
