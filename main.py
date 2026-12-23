@@ -1,6 +1,7 @@
 import os
 import re
 import time
+import json
 import zipfile
 import tempfile
 import requests
@@ -9,10 +10,11 @@ from pathlib import Path
 # ============ CONFIG ============
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "9179770770:AAEQmIt4y2iByo4Fbu8S18YO-6vUkASMHfg")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "7266947118"))
+OWNER_USERNAME = os.environ.get("OWNER_USERNAME", "mjpogi")  # <-- Palitan ng Telegram username mo (without @)
 OUTDIR = Path("split_logs")
 PARTS_DIR = Path("parts_logs")
 SEEN_FILE = Path(".seen_lines.txt")
-MAX_DOC_SIZE = 19 * 1024 * 1024
+MAX_DOC_SIZE = 19 * 1024 * 1024  # 19MB safe limit
 # ================================
 
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
@@ -196,18 +198,27 @@ def build_stats():
                 lines.append(f"{icon} <code>{b}.txt</code> — <b>{c:,}</b> lines")
                 total += c
     if not any_data:
-        lines.append("📭 <i>Wala pang laman. Mag-send ng .txt o .zip file.</i>")
+        lines.append("📭 <i>No data yet. Send a .txt or .zip file to begin.</i>")
     lines.append("━━━━━━━━━━━━━━━━━━━━")
     lines.append(f"🗂 <b>Total Unique:</b> <code>{total:,}</code>")
     return "\n".join(lines)
 
 def main_keyboard():
-    return (
-        '{"inline_keyboard":['
-        '[{"text":"📊 Stats","callback_data":"stats"},{"text":"📁 List","callback_data":"list"}],'
-        '[{"text":"🧹 Clear","callback_data":"clear"},{"text":"❓ Help","callback_data":"help"}]'
-        ']}'
-    )
+    return json.dumps({
+        "inline_keyboard": [
+            [
+                {"text": "📊 Stats", "callback_data": "stats"},
+                {"text": "📁 List Buckets", "callback_data": "list"}
+            ],
+            [
+                {"text": "🧹 Clear All", "callback_data": "clear"},
+                {"text": "❓ Help", "callback_data": "help"}
+            ],
+            [
+                {"text": "👤 Contact Owner", "url": f"https://t.me/{OWNER_USERNAME}"}
+            ]
+        ]
+    })
 
 def bucket_keyboard():
     rows = []
@@ -217,8 +228,10 @@ def bucket_keyboard():
             {"text": f"{icon} Get {b}", "callback_data": f"get:{b}"},
             {"text": f"✂️ Split {b}", "callback_data": f"split:{b}"},
         ])
-    rows.append([{"text": "⬅️ Back", "callback_data": "back"}])
-    import json
+    rows.append([
+        {"text": "👤 Contact Owner", "url": f"https://t.me/{OWNER_USERNAME}"},
+        {"text": "⬅️ Back", "callback_data": "back"}
+    ])
     return json.dumps({"inline_keyboard": rows})
 
 def send_start(chat_id):
@@ -227,17 +240,17 @@ def send_start(chat_id):
         "║   🚀 <b>LOG SPLITTER BOT</b>   ║\n"
         "╚══════════════════════╝\n\n"
         "👋 <b>Welcome, Admin!</b>\n\n"
-        "Ito ang auto-classifier ng logs mo. Mag-send lang ng "
-        "<code>.txt</code> o <code>.zip</code> file at ibubukod ko "
-        "awtomatiko sa tamang bucket:\n\n"
-        "📧 <b>gmail.txt</b> — @gmail.com\n"
-        "💌 <b>yahoo.txt</b> — @yahoo.*\n"
-        "📨 <b>hotmail.txt</b> — @hotmail.*\n"
-        "🎮 <b>garena.txt</b> — may 'garena'\n"
-        "📱 <b>numberpass.txt</b> — number:pass\n\n"
-        "♻️ <b>Global dedup</b> — walang doble kahit magkaibang file.\n"
+        "This bot automatically classifies your logs. Send a "
+        "<code>.txt</code> or <code>.zip</code> file and it will sort "
+        "entries into the correct bucket:\n\n"
+        "📧 <b>gmail.txt</b> — @gmail.com accounts\n"
+        "💌 <b>yahoo.txt</b> — @yahoo.* accounts\n"
+        "📨 <b>hotmail.txt</b> — @hotmail.* accounts\n"
+        "🎮 <b>garena.txt</b> — contains 'garena'\n"
+        "📱 <b>numberpass.txt</b> — number:password pairs\n\n"
+        "♻️ <b>Global Deduplication</b> — no duplicates across files.\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        "Pumili ng action sa buttons sa baba 👇"
+        "Use the buttons below to get started 👇"
     )
     send_msg(chat_id, text, reply_markup=main_keyboard())
 
@@ -245,26 +258,41 @@ def send_help(chat_id):
     text = (
         "❓ <b>COMMANDS & GUIDE</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n\n"
-        "📥 <b>Pag-send ng file</b>\n"
-        "• I-send lang ang <code>.txt</code> o <code>.zip</code>\n"
-        "• Max: <b>20MB</b> (Telegram limit)\n"
-        "• Awtomatikong classify at dedup\n\n"
+        "📥 <b>Uploading Files</b>\n"
+        "• Send a <code>.txt</code> or <code>.zip</code> file\n"
+        "• Max size: <b>20MB</b> (Telegram Bot API limit)\n"
+        "• Automatically classified & deduplicated\n\n"
         "⚙️ <b>Commands</b>\n"
-        "/start — buksan ang panel\n"
-        "/stats — bilang ng lines\n"
-        "/list — listahan ng buckets\n"
-        "/get &lt;bucket&gt; — kunin at alisin sa stats\n"
-        "/split &lt;bucket&gt; — hatiin sa Part 1, 2... (&lt;19MB)\n"
-        "/clear — burahin lahat + dedup\n\n"
+        "/start — open the admin panel\n"
+        "/stats — show line counts per bucket\n"
+        "/list — list all buckets with buttons\n"
+        "/get &lt;bucket&gt; — download and remove from stats\n"
+        "/split &lt;bucket&gt; — split large file into &lt;19MB parts\n"
+        "/clear — wipe all outputs and dedup table\n\n"
         "📌 <b>Examples</b>\n"
         "<code>/get gmail</code>\n"
         "<code>/split garena</code>\n"
         "<code>/get numberpass</code>\n\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        "💡 <i>Tip: Kung malaki ang bucket (&gt;19MB), gamitin ang /split "
-        "para auto-part sa maliliit na file.</i>"
+        "💡 <i>Tip: If a bucket exceeds 19MB, use /split to automatically "
+        "break it into smaller parts.</i>"
     )
-    send_msg(chat_id, text)
+    send_msg(chat_id, text, reply_markup=main_keyboard())
+
+def send_contact_owner(chat_id):
+    send_msg(chat_id,
+        "👤 <b>CONTACT OWNER</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n\n"
+        "Need help, found a bug, or want to request a feature?\n\n"
+        f"💬 <b>Telegram:</b> @{OWNER_USERNAME}\n"
+        f"🆔 <b>Admin ID:</b> <code>{ADMIN_ID}</code>\n\n"
+        "Tap the button below to open a direct chat with the owner.",
+        reply_markup=json.dumps({
+            "inline_keyboard": [[
+                {"text": "💬 Message Owner", "url": f"https://t.me/{OWNER_USERNAME}"}
+            ]]
+        })
+    )
 
 # ---------- Handlers ----------
 def handle_clear(chat_id):
@@ -276,12 +304,12 @@ def handle_clear(chat_id):
         SEEN_FILE.unlink()
     for p in PARTS_DIR.glob("*.txt"):
         p.unlink()
-    send_msg(chat_id, "🧹 <b>Cleared!</b>\n\nTanggal lahat ng outputs, parts, at dedup table.")
+    send_msg(chat_id, "🧹 <b>Cleared!</b>\n\nAll outputs, parts, and the dedup table have been removed.")
 
 def handle_get(chat_id, name):
     name = name.strip().lower()
     if name not in BUCKETS:
-        send_msg(chat_id, f"❌ <code>{name}</code> is not a bucket.\nAvailable: {', '.join(BUCKETS)}")
+        send_msg(chat_id, f"❌ <code>{name}</code> is not a valid bucket.\nAvailable: {', '.join(BUCKETS)}")
         return
     p = OUTDIR / f"{name}.txt"
     if not p.exists():
@@ -299,7 +327,7 @@ def handle_get(chat_id, name):
 def handle_split(chat_id, name):
     name = name.strip().lower()
     if name not in BUCKETS:
-        send_msg(chat_id, f"❌ <code>{name}</code> is not a bucket.\nAvailable: {', '.join(BUCKETS)}")
+        send_msg(chat_id, f"❌ <code>{name}</code> is not a valid bucket.\nAvailable: {', '.join(BUCKETS)}")
         return
     p = OUTDIR / f"{name}.txt"
     if not p.exists():
@@ -307,7 +335,7 @@ def handle_split(chat_id, name):
         return
 
     size_mb = p.stat().st_size / (1024 * 1024)
-    send_msg(chat_id, f"✂️ <b>Splitting</b> <code>{name}.txt</code>\n📦 Size: <b>{size_mb:.2f} MB</b>\n➡️ Parts: &lt;19MB bawat isa...")
+    send_msg(chat_id, f"✂️ <b>Splitting</b> <code>{name}.txt</code>\n📦 Size: <b>{size_mb:.2f} MB</b>\n➡️ Splitting into &lt;19MB parts...")
 
     for old in PARTS_DIR.glob(f"{name}_part*.txt"):
         old.unlink()
@@ -343,7 +371,7 @@ def handle_split(chat_id, name):
         if part_lines:
             flush_part(part_lines, part_num)
 
-    send_msg(chat_id, f"✅ <b>Done!</b>\n\n📦 Parts sent: <b>{parts_sent}</b>\n📝 Total lines: <b>{total_sent:,}</b>")
+    send_msg(chat_id, f"✅ <b>Split Complete!</b>\n\n📦 Parts sent: <b>{parts_sent}</b>\n📝 Total lines: <b>{total_sent:,}</b>")
 
 # ---------- Main Loop ----------
 def main():
@@ -356,7 +384,7 @@ def main():
             for upd in r.get("result", []):
                 offset = upd["update_id"] + 1
 
-                # Callback button
+                # Callback queries (inline buttons)
                 if "callback_query" in upd:
                     cb = upd["callback_query"]
                     cb_id = cb["id"]
@@ -379,13 +407,13 @@ def main():
                         handle_clear(chat_id)
                     elif data == "help":
                         answer_cb(cb_id)
-                        edit_msg(chat_id, msg_id, "❓ <b>Guide</b>\n\nSend .txt/.zip → auto split.\nUse buttons or /get &lt;bucket&gt;, /split &lt;bucket&gt;, /clear.", reply_markup=main_keyboard())
+                        send_help(chat_id)
                     elif data == "back":
                         answer_cb(cb_id)
                         edit_msg(chat_id, msg_id, build_stats(), reply_markup=main_keyboard())
                     elif data.startswith("get:"):
                         b = data.split(":", 1)[1]
-                        answer_cb(cb_id, f"Getting {b}...")
+                        answer_cb(cb_id, f"Downloading {b}...")
                         handle_get(chat_id, b)
                     elif data.startswith("split:"):
                         b = data.split(":", 1)[1]
@@ -399,7 +427,16 @@ def main():
                 chat_id = msg["chat"]["id"]
 
                 if chat_id != ADMIN_ID:
-                    send_msg(chat_id, "⛔ <b>Unauthorized.</b>\n\nAdmin only.")
+                    send_msg(chat_id,
+                        "⛔ <b>Unauthorized Access</b>\n\n"
+                        "This bot is private and restricted to the admin only.\n\n"
+                        "If you believe this is a mistake, please contact the owner.",
+                        reply_markup=json.dumps({
+                            "inline_keyboard": [[
+                                {"text": "👤 Contact Owner", "url": f"https://t.me/{OWNER_USERNAME}"}
+                            ]]
+                        })
+                    )
                     continue
 
                 # Document upload
@@ -408,19 +445,19 @@ def main():
                     fname = doc.get("file_name", "upload.txt")
                     fsize = doc.get("file_size", 0)
                     if fsize > 20 * 1024 * 1024:
-                        send_msg(chat_id, "❌ <b>File too big!</b>\n\nMax 20MB lang ang Telegram Bot API. I-split muna sa phone bago i-send.")
+                        send_msg(chat_id, "❌ <b>File too large!</b>\n\nMax is 20MB via Telegram Bot API. Please split it on your device before sending.")
                         continue
                     send_msg(chat_id, f"⏳ <b>Downloading</b>\n<code>{fname}</code>\n📦 {fsize / (1024*1024):.2f} MB...")
                     tmp = Path(f"upload_{int(time.time())}_{fname}")
                     if not download_file(doc["file_id"], tmp):
                         send_msg(chat_id, "❌ <b>Download failed.</b>")
                         continue
-                    send_msg(chat_id, "⚙️ <b>Processing...</b>\n🔍 Dedup + Classify")
+                    send_msg(chat_id, "⚙️ <b>Processing...</b>\n🔍 Dedup + Classification")
                     n, d = process_file(tmp)
                     summary = (
-                        "✅ <b>DONE!</b>\n"
+                        "✅ <b>PROCESSING COMPLETE!</b>\n"
                         "━━━━━━━━━━━━━━━━━━━━\n"
-                        f"🆕 <b>New unique:</b> <code>{n:,}</code>\n"
+                        f"🆕 <b>New unique lines:</b> <code>{n:,}</code>\n"
                         f"♻️ <b>Duplicates skipped:</b> <code>{d:,}</code>\n"
                         "━━━━━━━━━━━━━━━━━━━━\n"
                     )
@@ -446,6 +483,8 @@ def main():
                     send_start(chat_id)
                 elif text == "/help":
                     send_help(chat_id)
+                elif text == "/contact" or text == "/owner":
+                    send_contact_owner(chat_id)
                 elif text == "/stats" or text == "/list":
                     send_msg(chat_id, build_stats(), reply_markup=main_keyboard())
                 elif text == "/clear":
@@ -463,7 +502,7 @@ def main():
                     else:
                         handle_split(chat_id, parts[1].strip())
                 else:
-                    send_msg(chat_id, "❓ Unknown command.\nTry /start o /help.", reply_markup=main_keyboard())
+                    send_msg(chat_id, "❓ Unknown command.\nTry /start or /help.", reply_markup=main_keyboard())
         except Exception as e:
             print("Error:", e, flush=True)
             time.sleep(3)
