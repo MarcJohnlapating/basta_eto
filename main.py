@@ -279,7 +279,7 @@ def send_help(chat_id):
     )
     send_msg(chat_id, text, reply_markup=main_keyboard())
 
-def send_contact_owner(chat_id):
+def send_contact_owner(7266947118):
     send_msg(chat_id,
         "👤 <b>CONTACT OWNER</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n\n"
