@@ -17,6 +17,7 @@ CREDITS_FILE = Path("credits.json")
 TUTORIAL_FILE = Path(".tutorial_done.json")
 QR_FILE = Path("qr.jpg")
 FEEDBACK_STATE = Path(".feedback_state.json")
+PROFILES_FILE = Path("profiles.json")
 
 DEFAULT_CHUNK_LINES = 50000
 CREDITS_PER_LINE = 20  # 20 Lines = 1 Credit
@@ -148,6 +149,32 @@ def set_await_feedback(user_id, value=True):
 
 def is_await_feedback(user_id):
     return load_feedback_state().get(str(user_id), False)
+
+def load_profiles():
+    if not PROFILES_FILE.exists():
+        return {}
+    try:
+        return json.loads(PROFILES_FILE.read_text())
+    except Exception:
+        return {}
+
+def save_profiles(p):
+    PROFILES_FILE.write_text(json.dumps(p, indent=2))
+
+def update_profile(user):
+    uid = str(user.get("id"))
+    profiles = load_profiles()
+    profiles[uid] = {
+        "id": uid,
+        "username": user.get("username", ""),
+        "first_name": user.get("first_name", ""),
+        "last_name": user.get("last_name", ""),
+        "full_name": f"{user.get('first_name', '')} {user.get('last_name', '')}".strip(),
+    }
+    save_profiles(profiles)
+
+def get_profile(uid):
+    return load_profiles().get(str(uid), {})
 
 URL_RE = re.compile(r"(?:https?://|www\.|t\.me/|telegram\.me/)\S+", re.IGNORECASE)
 
