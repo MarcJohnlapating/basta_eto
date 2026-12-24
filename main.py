@@ -10,19 +10,27 @@ from pathlib import Path
 # ============ CONFIG ============
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "9179770770:AAEQmIt4y2iByo4Fbu8S18YO-6vUkASMHfg")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "7266947118"))
-OWNER_USERNAME = os.environ.get("OWNER_USERNAME", "").strip().lstrip("@")
+CHANNEL_URL = "https://t.me/txtwithinfo"
+TOPUP_CONTACT = "removeingdupAndUrl_bot"
+
 OUTDIR = Path("split_logs")
+USERDIR = Path("user_logs")
 PARTS_DIR = Path("parts_logs")
-SEEN_FILE = Path(".seen_lines.txt")
-MAX_DOC_SIZE = 19 * 1024 * 1024  # 19MB safe limit
+SEEN_ADMIN = Path(".seen_admin.txt")
+CREDITS_FILE = Path("credits.json")
+TUTORIAL_FILE = Path(".tutorial_done.json")
+QR_FILE = Path("qr.jpg")
+FEEDBACK_STATE = Path(".feedback_state.json")
+
+DEFAULT_CHUNK_LINES = 50000
+CREDITS_PER_LINE = 5  # 5 lines = 1 credit
 # ================================
 
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
-OUTDIR.mkdir(exist_ok=True)
-PARTS_DIR.mkdir(exist_ok=True)
+for d in (OUTDIR, USERDIR, PARTS_DIR):
+    d.mkdir(exist_ok=True)
 
 BUCKETS = ["gmail", "yahoo", "hotmail", "garena", "numberpass"]
-
 BUCKET_ICONS = {
     "gmail": "📧",
     "yahoo": "💌",
@@ -31,14 +39,9 @@ BUCKET_ICONS = {
     "numberpass": "📱",
 }
 
-# ---------- Telegram UI Helpers ----------
+# ---------- Telegram Helpers ----------
 def send_msg(chat_id, text, reply_markup=None):
-    data = {
-        "chat_id": chat_id,
-        "text": text,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
+    data = {"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
     if reply_markup:
         data["reply_markup"] = reply_markup
     try:
@@ -47,13 +50,7 @@ def send_msg(chat_id, text, reply_markup=None):
         print("send_msg:", e, flush=True)
 
 def edit_msg(chat_id, message_id, text, reply_markup=None):
-    data = {
-        "chat_id": chat_id,
-        "message_id": message_id,
-        "text": text,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
+    data = {"chat_id": chat_id, "message_id": message_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
     if reply_markup:
         data["reply_markup"] = reply_markup
     try:
@@ -61,20 +58,27 @@ def edit_msg(chat_id, message_id, text, reply_markup=None):
     except Exception as e:
         print("edit_msg:", e, flush=True)
 
+def delete_msg(chat_id, message_id):
+    try:
+        requests.post(f"{API}/deleteMessage", data={"chat_id": chat_id, "message_id": message_id}, timeout=10)
+    except Exception as e:
+        print("delete_msg:", e, flush=True)
+
 def answer_cb(cb_id, text=""):
     try:
-        requests.post(f"{API}/answerCallbackQuery", data={
-            "callback_query_id": cb_id, "text": text
-        }, timeout=10)
+        requests.post(f"{API}/answerCallbackQuery", data={"callback_query_id": cb_id, "text": text}, timeout=10)
     except Exception:
         pass
 
 def send_doc(chat_id, filepath, caption=""):
     try:
         with open(filepath, "rb") as f:
-            requests.post(f"{API}/sendDocument", data={
-                "chat_id": chat_id, "caption": caption, "parse_mode": "HTML"
-            }, files={"document": f}, timeout=120)
+            requests.post(
+                f"{API}/sendDocument",
+                data={"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"},
+                files={"document": f},
+                timeout=120
+            )
     except Exception as e:
         print("send_doc:", e, flush=True)
 
@@ -94,15 +98,85 @@ def download_file(file_id, dest):
         print("download_file:", e, flush=True)
         return False
 
+# ---------- Credits ----------
+def load_credits():
+    if not CREDITS_FILE.exists():
+        return {}
+    try:
+        return json.loads(CREDITS_FILE.read_text())
+    except Exception:
+        return {}
+
+def save_credits(c):
+    CREDITS_FILE.write_text(json.dumps(c, indent=2))
+
+def get_credit(user_id):
+    return load_credits().get(str(user_id), 0)
+
+def add_credit(user_id, amount):
+    c = load_credits()
+    c[str(user_id)] = c.get(str(user_id), 0) + amount
+    save_credits(c)
+    return c[str(user_id)]
+
+def deduct_credit(user_id, amount):
+    c = load_credits()
+    bal = c.get(str(user_id), 0)
+    if bal < amount:
+        return False, bal
+    c[str(user_id)] = bal - amount
+    save_credits(c)
+    return True, c[str(user_id)]
+
+def load_tutorial_done():
+    if not TUTORIAL_FILE.exists():
+        return []
+    try:
+        return json.loads(TUTORIAL_FILE.read_text())
+    except Exception:
+        return []
+
+def mark_tutorial_done(user_id):
+    done = load_tutorial_done()
+    if str(user_id) not in done:
+        done.append(str(user_id))
+        TUTORIAL_FILE.write_text(json.dumps(done))
+
+# ---------- Feedback State ----------
+def load_feedback_state():
+    if not FEEDBACK_STATE.exists():
+        return {}
+    try:
+        return json.loads(FEEDBACK_STATE.read_text())
+    except Exception:
+        return {}
+
+def save_feedback_state(s):
+    FEEDBACK_STATE.write_text(json.dumps(s, indent=2))
+
+def set_await_feedback(user_id, value=True):
+    s = load_feedback_state()
+    s[str(user_id)] = value
+    save_feedback_state(s)
+
+def is_await_feedback(user_id):
+    return load_feedback_state().get(str(user_id), False)
+
+# ---------- Auto-remove URL ----------
+URL_RE = re.compile(r"(?:https?://|www\.|t\.me/|telegram\.me/)\S+", re.IGNORECASE)
+
+def strip_urls(text: str) -> str:
+    return URL_RE.sub("", text).strip()
+
 # ---------- Core Logic ----------
-def load_seen():
-    if not SEEN_FILE.exists():
+def load_seen(seen_file: Path):
+    if not seen_file.exists():
         return set()
-    with open(SEEN_FILE, "r", errors="replace") as f:
+    with open(seen_file, "r", errors="replace") as f:
         return set(l.rstrip("\n") for l in f)
 
-def save_seen(line):
-    with open(SEEN_FILE, "a", errors="replace") as f:
+def save_seen(seen_file: Path, line):
+    with open(seen_file, "a", errors="replace") as f:
         f.write(line + "\n")
 
 def is_clean_text(line):
@@ -119,8 +193,6 @@ def classify(line):
     low = line.lower()
     if line.endswith(":*none*"):
         return None
-    if "@garena." in low or "garena" in low:
-        return "garena"
     if "@gmail.com" in low:
         return "gmail"
     if "@yahoo." in low:
@@ -129,26 +201,28 @@ def classify(line):
         return "hotmail"
     if re.match(r"^\+?[0-9]{7,15}:", line):
         return "numberpass"
+    username = line.split(":", 1)[0].lower()
+    if "@" not in username and ("garena" in low):
+        return "garena"
     return None
 
-def process_stream(lines_iter):
-    seen = load_seen()
+def process_stream(lines_iter, outdir: Path, seen_file: Path):
+    seen = load_seen(seen_file)
     new_c = dup_c = 0
-
     for b in BUCKETS:
-        (OUTDIR / f"{b}.txt").touch()
-
-    bucket_files = {b: open(OUTDIR / f"{b}.txt", "a", errors="replace") for b in BUCKETS}
+        (outdir / f"{b}.txt").touch()
+    bucket_files = {b: open(outdir / f"{b}.txt", "a", errors="replace") for b in BUCKETS}
     try:
         for raw in lines_iter:
             line = raw.rstrip("\r\n") if isinstance(raw, str) else raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            line = strip_urls(line)
             if not is_clean_text(line):
                 continue
             if line in seen:
                 dup_c += 1
                 continue
             seen.add(line)
-            save_seen(line)
+            save_seen(seen_file, line)
             b = classify(line)
             if b is None:
                 continue
@@ -159,49 +233,145 @@ def process_stream(lines_iter):
             f.close()
     return new_c, dup_c
 
-def process_file(path: Path):
+def process_file(path: Path, outdir: Path, seen_file: Path):
     if zipfile.is_zipfile(path):
         with tempfile.TemporaryDirectory() as tmpd:
             with zipfile.ZipFile(path) as z:
                 z.extractall(tmpd)
-            total_new = total_dup = 0
+            tn = td = 0
             for root, _, files in os.walk(tmpd):
                 for fn in files:
                     p = Path(root) / fn
                     try:
                         with open(p, "r", errors="replace") as f:
-                            n, d = process_stream(f)
-                            total_new += n
-                            total_dup += d
+                            n, d = process_stream(f, outdir, seen_file)
+                            tn += n
+                            td += d
                     except Exception as e:
                         print("skip", p, e, flush=True)
-            return total_new, total_dup
+            return tn, td
     else:
         with open(path, "r", errors="replace") as f:
-            return process_stream(f)
+            return process_stream(f, outdir, seen_file)
 
-# ---------- Owner Contact Link ----------
-def get_contact_url():
-    if OWNER_USERNAME:
-        return f"https://t.me/{OWNER_USERNAME}"
-    return f"tg://user?id={ADMIN_ID}"
+# ---------- UI Builders ----------
+def admin_keyboard():
+    return json.dumps({"inline_keyboard": [
+        [{"text": "📊 Stats", "callback_data": "stats"}, {"text": "📁 Buckets", "callback_data": "list"}],
+        [{"text": "👥 Users & Credits", "callback_data": "users"}, {"text": "🧹 Clear All", "callback_data": "clear"}],
+        [{"text": "📢 Feedback Channel", "url": CHANNEL_URL}, {"text": "❓ Help", "callback_data": "help"}]
+    ]})
 
-# ---------- Pretty UI ----------
-def build_stats():
-    lines = [
-        "📊 <b>LOG SPLITTER STATS</b>",
-        "━━━━━━━━━━━━━━━━━━━━",
-    ]
+def user_keyboard(user_id):
+    return json.dumps({"inline_keyboard": [
+        [{"text": "📧 Gmail", "callback_data": "user:gmail"}, {"text": "💌 Yahoo", "callback_data": "user:yahoo"}],
+        [{"text": "📨 Hotmail", "callback_data": "user:hotmail"}, {"text": "🎮 Garena", "callback_data": "user:garena"}],
+        [{"text": "📱 NumberPass", "callback_data": "user:numberpass"}],
+        [{"text": "💳 Top-Up / Prices", "callback_data": "user:topup"}],
+        [{"text": "📊 My Stats", "callback_data": "user:stats"}, {"text": "📖 Tutorial", "callback_data": "user:tutorial"}],
+        [{"text": "🗑️ Clear Mine", "callback_data": "user:clear"}],
+        [{"text": "📝 Send Feedback", "callback_data": "user:feedback"}],
+        [{"text": "📢 Feedback — Click Here", "url": CHANNEL_URL}]
+    ]})
+
+# ---------- Price / Tutorial ----------
+def send_price_list(chat_id):
+    text = (
+        "💰 <b>PRICE LIST — CREDIT TOP-UP</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n\n"
+        "💳 <b>CREDIT TOP-UP</b>\n"
+        "✅ <b>₱50</b> = 50,000 Lines (10,000 Credits)\n"
+        "✅ <b>₱100</b> = 100,000 Lines (20,000 Credits)\n\n"
+        "💎 <b>RATE</b>\n"
+        "✅ <b>5 Lines = 1 Credit</b>\n\n"
+        "📌 <b>SAMPLE COMPUTATION</b>\n"
+        "• 5 Lines = 1 Credit\n"
+        "• 500 Lines = 100 Credits\n"
+        "• 50,000 Lines = 10,000 Credits\n"
+        "• 100,000 Lines = 20,000 Credits\n\n"
+        f"✉️ <b>TOP UP DIRECTLY:</b> @{TOPUP_CONTACT}\n"
+        "➡️ Pindutin ang <b>💳 Top-Up</b> para sa QR at instructions."
+    )
+    send_msg(chat_id, text, reply_markup=user_keyboard(chat_id))
+
+def send_topup(chat_id, user_id):
+    if QR_FILE.exists():
+        try:
+            with open(QR_FILE, "rb") as f:
+                requests.post(
+                    f"{API}/sendPhoto",
+                    data={
+                        "chat_id": chat_id,
+                        "caption": (
+                            "💳 <b>TOP-UP PAYMENT</b>\n"
+                            "━━━━━━━━━━━━━━━━━━━━\n\n"
+                            "✅ <b>₱50</b> = 50,000 Lines (10,000 Credits)\n"
+                            "✅ <b>₱100</b> = 100,000 Lines (20,000 Credits)\n\n"
+                            "1. Scan the QR code and pay.\n"
+                            "2. Send the receipt photo here.\n"
+                            "3. Wait for admin approval.\n\n"
+                            f"✉️ Direct contact: @{TOPUP_CONTACT}"
+                        ),
+                        "parse_mode": "HTML"
+                    },
+                    files={"photo": f},
+                    timeout=60
+                )
+            return
+        except Exception as e:
+            print("send_topup qr:", e, flush=True)
+    send_msg(chat_id,
+        "💳 <b>TOP-UP PAYMENT</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n\n"
+        "✅ <b>₱50</b> = 50,000 Lines (10,000 Credits)\n"
+        "✅ <b>₱100</b> = 100,000 Lines (20,000 Credits)\n\n"
+        "⚠️ Admin hasn't uploaded a QR code yet.\n"
+        f"Please contact @{TOPUP_CONTACT} to top up.\n\n"
+        "After paying, send your receipt photo here."
+    )
+
+def send_tutorial(chat_id, user_id=None):
+    bal = get_credit(user_id) if user_id else 0
+    text = (
+        "📖 <b>HOW TO USE — TUTORIAL</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n\n"
+        "1️⃣ <b>Top-Up Credits</b>\n"
+        "   • ₱50 = 50,000 lines (10,000 credits)\n"
+        "   • ₱100 = 100,000 lines (20,000 credits)\n"
+        "   • Tap <b>💳 Top-Up / Prices</b> to see QR.\n\n"
+        "2️⃣ <b>Send a .txt or .zip file</b>\n"
+        "   • Max 20MB per file.\n"
+        "   • Auto-sorted into: gmail, yahoo, hotmail, garena, numberpass.\n\n"
+        "3️⃣ <b>Generate Lines</b>\n"
+        "   • Tap a bucket button or send:\n"
+        "     <code>/get gmail 50000</code>\n"
+        "     <code>/get garena 100000</code>\n"
+        "   • <b>5 Lines = 1 Credit</b> deducted automatically.\n\n"
+        "4️⃣ <b>Auto-Delete & URL Clean</b>\n"
+        "   • URLs removed from every line.\n"
+        "   • Sent files auto-deleted from bot.\n\n"
+        "5️⃣ <b>Need Help?</b>\n"
+        f"   • Top-Up: @{TOPUP_CONTACT}\n"
+        f"   • Feedback: {CHANNEL_URL}\n\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"💳 <b>Your Credits:</b> <code>{bal:,}</code>"
+    )
+    send_msg(chat_id, text, reply_markup=user_keyboard(user_id) if user_id else None)
+
+def build_stats(outdir: Path, title, user_id=None):
+    lines = [f"📊 <b>{title}</b>", "━━━━━━━━━━━━━━━━━━━━"]
+    if user_id is not None:
+        lines.append(f"💳 <b>Credits:</b> <code>{get_credit(user_id):,}</code>")
+        lines.append("━━━━━━━━━━━━━━━━━━━━")
     total = 0
     any_data = False
     for b in BUCKETS:
-        p = OUTDIR / f"{b}.txt"
+        p = outdir / f"{b}.txt"
         if p.exists():
             c = sum(1 for _ in open(p, errors="replace"))
             if c > 0:
                 any_data = True
-                icon = BUCKET_ICONS.get(b, "📄")
-                lines.append(f"{icon} <code>{b}.txt</code> — <b>{c:,}</b> lines")
+                lines.append(f"{BUCKET_ICONS.get(b, '📄')} <code>{b}.txt</code> — <b>{c:,}</b> lines")
                 total += c
     if not any_data:
         lines.append("📭 <i>No data yet. Send a .txt or .zip file to begin.</i>")
@@ -209,312 +379,177 @@ def build_stats():
     lines.append(f"🗂 <b>Total Unique:</b> <code>{total:,}</code>")
     return "\n".join(lines)
 
-def main_keyboard():
-    return json.dumps({
-        "inline_keyboard": [
-            [
-                {"text": "📊 Stats", "callback_data": "stats"},
-                {"text": "📁 List Buckets", "callback_data": "list"}
-            ],
-            [
-                {"text": "🧹 Clear All", "callback_data": "clear"},
-                {"text": "❓ Help", "callback_data": "help"}
-            ],
-            [
-                {"text": "👤 Contact Owner", "url": get_contact_url()}
-            ]
-        ]
-    })
-
-def bucket_keyboard():
-    rows = []
-    for b in BUCKETS:
-        icon = BUCKET_ICONS.get(b, "📄")
-        rows.append([
-            {"text": f"{icon} Get {b}", "callback_data": f"get:{b}"},
-            {"text": f"✂️ Split {b}", "callback_data": f"split:{b}"},
-        ])
-    rows.append([
-        {"text": "👤 Contact Owner", "url": get_contact_url()},
-        {"text": "⬅️ Back", "callback_data": "back"}
-    ])
-    return json.dumps({"inline_keyboard": rows})
-
-def send_start(chat_id):
-    text = (
-        "╔══════════════════════╗\n"
-        "║   🚀 <b>LOG SPLITTER BOT</b>   ║\n"
-        "╚══════════════════════╝\n\n"
-        "👋 <b>Welcome, Admin!</b>\n\n"
-        "This bot automatically classifies your logs. Send a "
-        "<code>.txt</code> or <code>.zip</code> file and it will sort "
-        "entries into the correct bucket:\n\n"
-        "📧 <b>gmail.txt</b> — @gmail.com accounts\n"
-        "💌 <b>yahoo.txt</b> — @yahoo.* accounts\n"
-        "📨 <b>hotmail.txt</b> — @hotmail.* accounts\n"
-        "🎮 <b>garena.txt</b> — contains 'garena'\n"
-        "📱 <b>numberpass.txt</b> — number:password pairs\n\n"
-        "♻️ <b>Global Deduplication</b> — no duplicates across files.\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "Use the buttons below to get started 👇"
-    )
-    send_msg(chat_id, text, reply_markup=main_keyboard())
-
-def send_help(chat_id):
-    text = (
-        "❓ <b>COMMANDS & GUIDE</b>\n"
-        "━━━━━━━━━━━━━━━━━━━━\n\n"
-        "📥 <b>Uploading Files</b>\n"
-        "• Send a <code>.txt</code> or <code>.zip</code> file\n"
-        "• Max size: <b>20MB</b> (Telegram Bot API limit)\n"
-        "• Automatically classified & deduplicated\n\n"
-        "⚙️ <b>Commands</b>\n"
-        "/start — open the admin panel\n"
-        "/stats — show line counts per bucket\n"
-        "/list — list all buckets with buttons\n"
-        "/get &lt;bucket&gt; — download and remove from stats\n"
-        "/split &lt;bucket&gt; — split large file into &lt;19MB parts\n"
-        "/clear — wipe all outputs and dedup table\n"
-        "/owner — contact the bot owner\n\n"
-        "📌 <b>Examples</b>\n"
-        "<code>/get gmail</code>\n"
-        "<code>/split garena</code>\n"
-        "<code>/get numberpass</code>\n\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "💡 <i>Tip: If a bucket exceeds 19MB, use /split to automatically "
-        "break it into smaller parts.</i>"
-    )
-    send_msg(chat_id, text, reply_markup=main_keyboard())
-
-def send_contact_owner(chat_id):
-    owner_display = f"@{OWNER_USERNAME}" if OWNER_USERNAME else f"<code>{ADMIN_ID}</code>"
+def send_admin_start(chat_id):
     send_msg(chat_id,
-        "👤 <b>CONTACT OWNER</b>\n"
-        "━━━━━━━━━━━━━━━━━━━━\n\n"
-        "Need help, found a bug, or want to request a feature?\n\n"
-        f"🆔 <b>Admin ID:</b> <code>{ADMIN_ID}</code>\n"
-        f"💬 <b>Owner:</b> {owner_display}\n\n"
-        "Tap the button below to open a direct chat with the owner.",
-        reply_markup=json.dumps({
-            "inline_keyboard": [[
-                {"text": "💬 Message Owner", "url": get_contact_url()}
-            ]]
-        })
+        "╔══════════════════════╗\n║   🚀 <b>LOG SPLITTER — ADMIN</b>   ║\n╚══════════════════════╝\n\n"
+        "👋 <b>Welcome, Admin!</b>\n\n"
+        "Commands:\n"
+        "/setqr — upload QR image\n"
+        "/addcredit &lt;user_id&gt; &lt;amount&gt;\n"
+        "/setcredit &lt;user_id&gt; &lt;amount&gt;\n"
+        "/users — list users & credits\n"
+        "/stats — global stats\n"
+        "/clear — wipe all\n\n"
+        "Send a .txt/.zip file to classify.\n"
+        "Uploaded files are auto-deleted after processing.",
+        reply_markup=admin_keyboard()
     )
+
+def send_user_start(chat_id, user_id):
+    bal = get_credit(user_id)
+    done = str(user_id) in load_tutorial_done()
+    if not done:
+        mark_tutorial_done(user_id)
+        send_tutorial(chat_id, user_id)
+        return
+    send_msg(chat_id,
+        "╔══════════════════════╗\n║   🎮 <b>LOG GENERATOR — USER</b>   ║\n╚══════════════════════╝\n\n"
+        "👋 <b>Welcome!</b>\n\n"
+        f"💳 <b>Credits:</b> <code>{bal:,}</code>\n"
+        f"📄 <b>Lines you can generate:</b> <code>{bal * CREDITS_PER_LINE:,}</code>\n\n"
+        "📥 Send a <code>.txt</code> or <code>.zip</code> file to classify.\n"
+        "📦 Then tap a bucket button or use /get <bucket> <lines>.\n\n"
+        "Need help? Tap <b>📖 Tutorial</b>.\n"
+        "Use the buttons below 👇",
+        reply_markup=user_keyboard(user_id)
+    )
+
+def send_help(chat_id, is_admin=False):
+    if is_admin:
+        text = (
+            "❓ <b>ADMIN COMMANDS</b>\n━━━━━━━━━━━━━━━━━━━━\n\n"
+            "/setqr — upload payment QR (photo)\n"
+            "/addcredit &lt;user_id&gt; &lt;amount&gt;\n"
+            "/setcredit &lt;user_id&gt; &lt;amount&gt;\n"
+            "/users — list users & credits\n"
+            "/stats — global stats\n"
+            "/get &lt;bucket&gt; [lines] — chunked get (no credit cost)\n"
+            "/split &lt;bucket&gt; [lines] — split without deleting\n"
+            "/clear — wipe all\n"
+        )
+    else:
+        text = (
+            "❓ <b>USER COMMANDS</b>\n━━━━━━━━━━━━━━━━━━━━\n\n"
+            "/start — open panel\n"
+            "/credits — check credits\n"
+            "/topup — show QR & price list\n"
+            "/tutorial — usage guide\n"
+            "/mystats — your stats\n"
+            "/get &lt;bucket&gt; &lt;lines&gt; — generate lines (5 lines = 1 credit)\n"
+            "/feedback — send feedback to admin\n"
+            "/clearmine — clear your buckets\n\n"
+            "💡 <b>Example:</b> <code>/get gmail 50000</code> (10,000 credits)"
+        )
+    send_msg(chat_id, text, reply_markup=admin_keyboard() if is_admin else user_keyboard(chat_id))
 
 # ---------- Handlers ----------
-def handle_clear(chat_id):
+def handle_admin_clear(chat_id):
     for b in BUCKETS:
         p = OUTDIR / f"{b}.txt"
         if p.exists():
             p.unlink()
-    if SEEN_FILE.exists():
-        SEEN_FILE.unlink()
+    if SEEN_ADMIN.exists():
+        SEEN_ADMIN.unlink()
     for p in PARTS_DIR.glob("*.txt"):
         p.unlink()
-    send_msg(chat_id, "🧹 <b>Cleared!</b>\n\nAll outputs, parts, and the dedup table have been removed.")
+    send_msg(chat_id, "🧹 <b>Admin outputs cleared!</b>")
 
-def handle_get(chat_id, name):
-    name = name.strip().lower()
-    if name not in BUCKETS:
-        send_msg(chat_id, f"❌ <code>{name}</code> is not a valid bucket.\nAvailable: {', '.join(BUCKETS)}")
-        return
-    p = OUTDIR / f"{name}.txt"
-    if not p.exists():
-        send_msg(chat_id, f"❌ <code>{name}.txt</code> not found.")
-        return
-    c = sum(1 for _ in open(p, errors="replace"))
-    if c == 0:
+def handle_user_clear(chat_id):
+    udir = USERDIR / str(chat_id)
+    if udir.exists():
+        for p in udir.glob("*.txt"):
+            p.unlink()
+    seen = USERDIR / f".seen_{chat_id}.txt"
+    if seen.exists():
+        seen.unlink()
+    send_msg(chat_id, "🧹 <b>Your personal buckets cleared!</b>")
+
+def chunk_and_send(chat_id, p: Path, name: str, chunk_lines: int,
+                   delete_original: bool, cost_credits=False, user_id=None):
+    total_lines = sum(1 for _ in open(p, errors="replace"))
+    icon = BUCKET_ICONS.get(name, "📄")
+    if total_lines == 0:
         send_msg(chat_id, f"❌ <code>{name}.txt</code> is empty.")
         return
-    icon = BUCKET_ICONS.get(name, "📄")
-    send_doc(chat_id, p, f"{icon} <b>{name}.txt</b> ({c:,} lines)")
-    p.unlink()
-    send_msg(chat_id, f"🗑️ <code>{name}.txt</code> removed from stats.")
 
-def handle_split(chat_id, name):
-    name = name.strip().lower()
-    if name not in BUCKETS:
-        send_msg(chat_id, f"❌ <code>{name}</code> is not a valid bucket.\nAvailable: {', '.join(BUCKETS)}")
-        return
-    p = OUTDIR / f"{name}.txt"
-    if not p.exists():
-        send_msg(chat_id, f"❌ <code>{name}.txt</code> not found.")
-        return
+    send_lines = min(chunk_lines, total_lines)
 
-    size_mb = p.stat().st_size / (1024 * 1024)
-    send_msg(chat_id, f"✂️ <b>Splitting</b> <code>{name}.txt</code>\n📦 Size: <b>{size_mb:.2f} MB</b>\n➡️ Splitting into &lt;19MB parts...")
+    if cost_credits and user_id is not None:
+        cost = (send_lines + CREDITS_PER_LINE - 1) // CREDITS_PER_LINE
+        bal = get_credit(user_id)
+        if bal < cost:
+            send_msg(chat_id,
+                f"❌ <b>Not enough credits.</b>\n\n"
+                f"Requested: <code>{send_lines:,}</code> lines\n"
+                f"Cost: <b>{cost:,}</b> credits (5 lines = 1 credit)\n"
+                f"Your balance: <b>{bal:,}</b> credits\n\n"
+                "Use /topup to buy credits."
+            )
+            return
+        ok, new_bal = deduct_credit(user_id, cost)
+        if not ok:
+            send_msg(chat_id, "❌ Failed to deduct credits.")
+            return
+        send_msg(chat_id,
+            f"💳 <b>Credits deducted:</b> <b>{cost:,}</b>\n"
+            f"💰 <b>Remaining:</b> <code>{new_bal:,}</code> credits"
+        )
 
-    for old in PARTS_DIR.glob(f"{name}_part*.txt"):
+    send_msg(chat_id, f"📦 <b>Preparing {icon} {name}.txt</b>\n📄 Lines: <b>{send_lines:,}</b>")
+
+    for old in PARTS_DIR.glob(f"*{name}_{chat_id}_part*.txt"):
         old.unlink()
 
     part_num = 1
     part_lines = []
-    part_size = 0
-    total_sent = 0
     parts_sent = 0
+    total_sent = 0
+    lines_read = 0
 
-    def flush_part(lines, pnum):
-        nonlocal total_sent, parts_sent
-        part_path = PARTS_DIR / f"{name}_part{pnum:02d}.txt"
+    def flush(lines, pnum):
+        nonlocal parts_sent, total_sent
+        part_path = PARTS_DIR / f"{name}_{chat_id}_part{pnum:02d}.txt"
         with open(part_path, "w", errors="replace") as pf:
             pf.writelines(lines)
         c = len(lines)
-        icon = BUCKET_ICONS.get(name, "📄")
-        send_doc(chat_id, part_path, f"{icon} <b>{name}_part{pnum:02d}.txt</b> ({c:,} lines)")
-        part_path.unlink()
-        total_sent += c
+        send_doc(chat_id, part_path, f"{icon} <b>{name}_part{pnum:02d}.txt</b>\n📄 {c:,} lines")
+        part_path.unlink()  # auto-delete server file
         parts_sent += 1
+        total_sent += c
 
     with open(p, "r", errors="replace") as f:
         for line in f:
-            line_size = len(line.encode("utf-8", errors="replace"))
-            if part_size + line_size > MAX_DOC_SIZE and part_lines:
-                flush_part(part_lines, part_num)
+            if lines_read >= send_lines:
+                break
+            part_lines.append(line)
+            lines_read += 1
+            if len(part_lines) >= DEFAULT_CHUNK_LINES:
+                flush(part_lines, part_num)
                 part_num += 1
                 part_lines = []
-                part_size = 0
-            part_lines.append(line)
-            part_size += line_size
         if part_lines:
-            flush_part(part_lines, part_num)
+            flush(part_lines, part_num)
 
-    send_msg(chat_id, f"✅ <b>Split Complete!</b>\n\n📦 Parts sent: <b>{parts_sent}</b>\n📝 Total lines: <b>{total_sent:,}</b>")
+    if delete_original:
+        p.unlink()
+        send_msg(chat_id,
+            f"✅ <b>Sent & Auto-Deleted!</b>\n"
+            f"📦 Parts: <b>{parts_sent}</b>\n"
+            f"📝 Total sent: <b>{total_sent:,}</b> lines"
+        )
+    else:
+        send_msg(chat_id,
+            f"✅ <b>Generated!</b>\n"
+            f"📦 Parts: <b>{parts_sent}</b>\n"
+            f"📝 Total sent: <b>{total_sent:,}</b> lines"
+        )
 
-# ---------- Main Loop ----------
-def main():
-    print("🤖 Bot started. Admin:", ADMIN_ID, flush=True)
-    offset = 0
-    while True:
+def parse_bucket_args(text):
+    parts = text.split()
+    if len(parts) < 2:
+        return None, None
+    bucket = parts[1].strip().lower()
+    lines = DEFAULT_CHUNK_LINES
+    if len(parts) >= 3:
         try:
-            r = requests.get(f"{API}/getUpdates",
-                params={"offset": offset, "timeout": 30}, timeout=40).json()
-            for upd in r.get("result", []):
-                offset = upd["update_id"] + 1
-
-                # Inline button callback
-                if "callback_query" in upd:
-                    cb = upd["callback_query"]
-                    cb_id = cb["id"]
-                    chat_id = cb["message"]["chat"]["id"]
-                    msg_id = cb["message"]["message_id"]
-                    data = cb.get("data", "")
-
-                    if chat_id != ADMIN_ID:
-                        answer_cb(cb_id, "⛔ Unauthorized")
-                        continue
-
-                    if data == "stats":
-                        answer_cb(cb_id)
-                        edit_msg(chat_id, msg_id, build_stats(), reply_markup=main_keyboard())
-                    elif data == "list":
-                        answer_cb(cb_id)
-                        edit_msg(chat_id, msg_id, build_stats(), reply_markup=bucket_keyboard())
-                    elif data == "clear":
-                        answer_cb(cb_id, "Cleared!")
-                        handle_clear(chat_id)
-                    elif data == "help":
-                        answer_cb(cb_id)
-                        send_help(chat_id)
-                    elif data == "back":
-                        answer_cb(cb_id)
-                        edit_msg(chat_id, msg_id, build_stats(), reply_markup=main_keyboard())
-                    elif data.startswith("get:"):
-                        b = data.split(":", 1)[1]
-                        answer_cb(cb_id, f"Downloading {b}...")
-                        handle_get(chat_id, b)
-                    elif data.startswith("split:"):
-                        b = data.split(":", 1)[1]
-                        answer_cb(cb_id, f"Splitting {b}...")
-                        handle_split(chat_id, b)
-                    continue
-
-                msg = upd.get("message") or upd.get("edited_message")
-                if not msg:
-                    continue
-                chat_id = msg["chat"]["id"]
-
-                if chat_id != ADMIN_ID:
-                    send_msg(chat_id,
-                        "⛔ <b>Unauthorized Access</b>\n\n"
-                        "This bot is private and restricted to the admin only.\n\n"
-                        "If you believe this is a mistake, please contact the owner.",
-                        reply_markup=json.dumps({
-                            "inline_keyboard": [[
-                                {"text": "👤 Contact Owner", "url": get_contact_url()}
-                            ]]
-                        })
-                    )
-                    continue
-
-                # File upload
-                if "document" in msg:
-                    doc = msg["document"]
-                    fname = doc.get("file_name", "upload.txt")
-                    fsize = doc.get("file_size", 0)
-                    if fsize > 20 * 1024 * 1024:
-                        send_msg(chat_id, "❌ <b>File too large!</b>\n\nMax is 20MB via Telegram Bot API. Please split it on your device before sending.")
-                        continue
-                    send_msg(chat_id, f"⏳ <b>Downloading</b>\n<code>{fname}</code>\n📦 {fsize / (1024*1024):.2f} MB...")
-                    tmp = Path(f"upload_{int(time.time())}_{fname}")
-                    if not download_file(doc["file_id"], tmp):
-                        send_msg(chat_id, "❌ <b>Download failed.</b>")
-                        continue
-                    send_msg(chat_id, "⚙️ <b>Processing...</b>\n🔍 Dedup + Classification")
-                    n, d = process_file(tmp)
-                    summary = (
-                        "✅ <b>PROCESSING COMPLETE!</b>\n"
-                        "━━━━━━━━━━━━━━━━━━━━\n"
-                        f"🆕 <b>New unique lines:</b> <code>{n:,}</code>\n"
-                        f"♻️ <b>Duplicates skipped:</b> <code>{d:,}</code>\n"
-                        "━━━━━━━━━━━━━━━━━━━━\n"
-                    )
-                    for b in BUCKETS:
-                        p = OUTDIR / f"{b}.txt"
-                        if p.exists():
-                            c = sum(1 for _ in open(p, errors="replace"))
-                            if c > 0:
-                                icon = BUCKET_ICONS.get(b, "📄")
-                                summary += f"{icon} <code>{b}.txt</code>: <b>{c:,}</b>\n"
-                    send_msg(chat_id, summary, reply_markup=main_keyboard())
-                    try:
-                        tmp.unlink()
-                    except Exception:
-                        pass
-                    continue
-
-                text = msg.get("text", "").strip()
-                if not text:
-                    continue
-
-                if text in ("/start", "/menu"):
-                    send_start(chat_id)
-                elif text == "/help":
-                    send_help(chat_id)
-                elif text in ("/owner", "/contact"):
-                    send_contact_owner(chat_id)
-                elif text in ("/stats", "/list"):
-                    send_msg(chat_id, build_stats(), reply_markup=main_keyboard())
-                elif text == "/clear":
-                    handle_clear(chat_id)
-                elif text.startswith("/get"):
-                    parts = text.split(maxsplit=1)
-                    if len(parts) < 2:
-                        send_msg(chat_id, "📌 <b>Usage:</b>\n<code>/get gmail</code>\n<code>/get yahoo</code>\n<code>/get hotmail</code>\n<code>/get garena</code>\n<code>/get numberpass</code>")
-                    else:
-                        handle_get(chat_id, parts[1].strip())
-                elif text.startswith("/split"):
-                    parts = text.split(maxsplit=1)
-                    if len(parts) < 2:
-                        send_msg(chat_id, "📌 <b>Usage:</b>\n<code>/split gmail</code>\n<code>/split yahoo</code>\n<code>/split hotmail</code>\n<code>/split garena</code>\n<code>/split numberpass</code>")
-                    else:
-                        handle_split(chat_id, parts[1].strip())
-                else:
-                    send_msg(chat_id, "❓ Unknown command.\nTry /start or /help.", reply_markup=main_keyboard())
-        except Exception as e:
-            print("Error:", e, flush=True)
-            time.sleep(3)
-        time.sleep(1)
-
-if __name__ == "__main__":
-    main()
+            lines = int(parts[
