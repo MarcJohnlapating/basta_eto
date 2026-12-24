@@ -22,7 +22,7 @@ TUTORIAL_FILE = Path(".tutorial_done.json")
 QR_FILE = Path("qr.jpg")
 FEEDBACK_STATE = Path(".feedback_state.json")
 
-DEFAULT_CHUNK_LINES = 50000
+DEFAULT_CHUNK_LINES = 200000
 CREDITS_PER_LINE = 5  # 5 lines = 1 credit
 # ================================
 
@@ -41,7 +41,12 @@ BUCKET_ICONS = {
 
 # ---------- Telegram Helpers ----------
 def send_msg(chat_id, text, reply_markup=None):
-    data = {"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
+    data = {
+        "chat_id": chat_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True
+    }
     if reply_markup:
         data["reply_markup"] = reply_markup
     try:
@@ -50,7 +55,13 @@ def send_msg(chat_id, text, reply_markup=None):
         print("send_msg:", e, flush=True)
 
 def edit_msg(chat_id, message_id, text, reply_markup=None):
-    data = {"chat_id": chat_id, "message_id": message_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
+    data = {
+        "chat_id": chat_id,
+        "message_id": message_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True
+    }
     if reply_markup:
         data["reply_markup"] = reply_markup
     try:
@@ -60,13 +71,19 @@ def edit_msg(chat_id, message_id, text, reply_markup=None):
 
 def delete_msg(chat_id, message_id):
     try:
-        requests.post(f"{API}/deleteMessage", data={"chat_id": chat_id, "message_id": message_id}, timeout=10)
+        requests.post(f"{API}/deleteMessage", data={
+            "chat_id": chat_id,
+            "message_id": message_id
+        }, timeout=10)
     except Exception as e:
         print("delete_msg:", e, flush=True)
 
 def answer_cb(cb_id, text=""):
     try:
-        requests.post(f"{API}/answerCallbackQuery", data={"callback_query_id": cb_id, "text": text}, timeout=10)
+        requests.post(f"{API}/answerCallbackQuery", data={
+            "callback_query_id": cb_id,
+            "text": text
+        }, timeout=10)
     except Exception:
         pass
 
@@ -256,25 +273,29 @@ def process_file(path: Path, outdir: Path, seen_file: Path):
 
 # ---------- UI Builders ----------
 def admin_keyboard():
-    return json.dumps({"inline_keyboard": [
-        [{"text": "📊 Stats", "callback_data": "stats"}, {"text": "📁 Buckets", "callback_data": "list"}],
-        [{"text": "👥 Users & Credits", "callback_data": "users"}, {"text": "🧹 Clear All", "callback_data": "clear"}],
-        [{"text": "📢 Feedback Channel", "url": CHANNEL_URL}, {"text": "❓ Help", "callback_data": "help"}]
-    ]})
+    return json.dumps({
+        "inline_keyboard": [
+            [{"text": "📊 Stats", "callback_data": "stats"}, {"text": "📁 Buckets", "callback_data": "list"}],
+            [{"text": "👥 Users & Credits", "callback_data": "users"}, {"text": "🧹 Clear All", "callback_data": "clear"}],
+            [{"text": "📢 Feedback Channel", "url": CHANNEL_URL}, {"text": "❓ Help", "callback_data": "help"}]
+        ]
+    })
 
 def user_keyboard(user_id):
-    return json.dumps({"inline_keyboard": [
-        [{"text": "📧 Gmail", "callback_data": "user:gmail"}, {"text": "💌 Yahoo", "callback_data": "user:yahoo"}],
-        [{"text": "📨 Hotmail", "callback_data": "user:hotmail"}, {"text": "🎮 Garena", "callback_data": "user:garena"}],
-        [{"text": "📱 NumberPass", "callback_data": "user:numberpass"}],
-        [{"text": "💳 Top-Up / Prices", "callback_data": "user:topup"}],
-        [{"text": "📊 My Stats", "callback_data": "user:stats"}, {"text": "📖 Tutorial", "callback_data": "user:tutorial"}],
-        [{"text": "🗑️ Clear Mine", "callback_data": "user:clear"}],
-        [{"text": "📝 Send Feedback", "callback_data": "user:feedback"}],
-        [{"text": "📢 Feedback — Click Here", "url": CHANNEL_URL}]
-    ]})
+    return json.dumps({
+        "inline_keyboard": [
+            [{"text": "📧 Gmail", "callback_data": "user:gmail"}, {"text": "💌 Yahoo", "callback_data": "user:yahoo"}],
+            [{"text": "📨 Hotmail", "callback_data": "user:hotmail"}, {"text": "🎮 Garena", "callback_data": "user:garena"}],
+            [{"text": "📱 NumberPass", "callback_data": "user:numberpass"}],
+            [{"text": "💳 Top-Up / Prices", "callback_data": "user:topup"}],
+            [{"text": "📊 My Stats", "callback_data": "user:stats"}, {"text": "📖 Tutorial", "callback_data": "user:tutorial"}],
+            [{"text": "🗑️ Clear Mine", "callback_data": "user:clear"}],
+            [{"text": "📝 Send Feedback", "callback_data": "user:feedback"}],
+            [{"text": "📢 Feedback — Click Here", "url": CHANNEL_URL}]
+        ]
+    })
 
-# ---------- Price / Tutorial ----------
+# ---------- Price / Tutorial / Stats ----------
 def send_price_list(chat_id):
     text = (
         "💰 <b>PRICE LIST — CREDIT TOP-UP</b>\n"
@@ -290,7 +311,7 @@ def send_price_list(chat_id):
         "• 50,000 Lines = 10,000 Credits\n"
         "• 100,000 Lines = 20,000 Credits\n\n"
         f"✉️ <b>TOP UP DIRECTLY:</b> @{TOPUP_CONTACT}\n"
-        "➡️ Pindutin ang <b>💳 Top-Up</b> para sa QR at instructions."
+        "➡️ Tap <b>💳 Top-Up</b> for QR and instructions."
     )
     send_msg(chat_id, text, reply_markup=user_keyboard(chat_id))
 
@@ -349,7 +370,7 @@ def send_tutorial(chat_id, user_id=None):
         "   • <b>5 Lines = 1 Credit</b> deducted automatically.\n\n"
         "4️⃣ <b>Auto-Delete & URL Clean</b>\n"
         "   • URLs removed from every line.\n"
-        "   • Sent files auto-deleted from bot.\n\n"
+        "   • Uploaded files auto-deleted after processing.\n\n"
         "5️⃣ <b>Need Help?</b>\n"
         f"   • Top-Up: @{TOPUP_CONTACT}\n"
         f"   • Feedback: {CHANNEL_URL}\n\n"
@@ -423,7 +444,7 @@ def send_help(chat_id, is_admin=False):
             "/setcredit &lt;user_id&gt; &lt;amount&gt;\n"
             "/users — list users & credits\n"
             "/stats — global stats\n"
-            "/get &lt;bucket&gt; [lines] — chunked get (no credit cost)\n"
+            "/get &lt;bucket&gt; [lines] — chunked get\n"
             "/split &lt;bucket&gt; [lines] — split without deleting\n"
             "/clear — wipe all\n"
         )
@@ -513,7 +534,7 @@ def chunk_and_send(chat_id, p: Path, name: str, chunk_lines: int,
             pf.writelines(lines)
         c = len(lines)
         send_doc(chat_id, part_path, f"{icon} <b>{name}_part{pnum:02d}.txt</b>\n📄 {c:,} lines")
-        part_path.unlink()  # auto-delete server file
+        part_path.unlink()
         parts_sent += 1
         total_sent += c
 
@@ -545,11 +566,4 @@ def chunk_and_send(chat_id, p: Path, name: str, chunk_lines: int,
         )
 
 def parse_bucket_args(text):
-    parts = text.split()
-    if len(parts) < 2:
-        return None, None
-    bucket = parts[1].strip().lower()
-    lines = DEFAULT_CHUNK_LINES
-    if len(parts) >= 3:
-        try:
-            lines = int(parts[
+    parts = te
