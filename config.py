@@ -7,7 +7,7 @@ from pathlib import Path
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "9179770770:AAEQmIt4y2iByo4Fbu8S18YO-6vUkASMHfg")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "7266947118"))
 CHANNEL_URL = "https://t.me/txtwithinfo"
-TOPUP_CONTACT = "removeingdupAndUrl_bot"
+CONTACT_URL = f"tg://user?id={ADMIN_ID}"
 
 OUTDIR = Path("split_logs")
 USERDIR = Path("user_logs")
@@ -18,6 +18,7 @@ TUTORIAL_FILE = Path(".tutorial_done.json")
 QR_FILE = Path("qr.jpg")
 FEEDBACK_STATE = Path(".feedback_state.json")
 PROFILES_FILE = Path("profiles.json")
+BANNED_FILE = Path("banned.json")
 
 DEFAULT_CHUNK_LINES = 50000
 CREDITS_PER_LINE = 20  # 20 Lines = 1 Credit
@@ -175,6 +176,46 @@ def update_profile(user):
 
 def get_profile(uid):
     return load_profiles().get(str(uid), {})
+
+# ---------- BAN SYSTEM ----------
+def load_banned():
+    if not BANNED_FILE.exists():
+        return []
+    try:
+        return json.loads(BANNED_FILE.read_text())
+    except Exception:
+        return []
+
+def save_banned(lst):
+    BANNED_FILE.write_text(json.dumps(lst, indent=2))
+
+def is_banned(user_id):
+    return str(user_id) in load_banned()
+
+def ban_user(user_id):
+    banned = load_banned()
+    if str(user_id) not in banned:
+        banned.append(str(user_id))
+        save_banned(banned)
+    # Clear credits & personal files
+    c = load_credits()
+    c.pop(str(user_id), None)
+    save_credits(c)
+    udir = USERDIR / str(user_id)
+    if udir.exists():
+        for p in udir.glob("*.txt"):
+            p.unlink()
+    seen = USERDIR / f".seen_{user_id}.txt"
+    if seen.exists():
+        seen.unlink()
+
+def unban_user(user_id):
+    banned = load_banned()
+    if str(user_id) in banned:
+        banned.remove(str(user_id))
+        save_banned(banned)
+        return True
+    return False
 
 URL_RE = re.compile(r"(?:https?://|www\.|t\.me/|telegram\.me/)\S+", re.IGNORECASE)
 
