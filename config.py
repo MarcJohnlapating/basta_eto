@@ -4,6 +4,7 @@ import json
 import requests
 from pathlib import Path
 
+# ============ CONFIG ============
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "9179770770:AAEQmIt4y2iByo4Fbu8S18YO-6vUkASMHfg")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "7266947118"))
 CHANNEL_URL = "https://t.me/txtwithinfo"
@@ -23,6 +24,7 @@ ADMIN_STATE = Path(".admin_state.json")
 
 DEFAULT_CHUNK_LINES = 50000
 LINES_PER_CREDIT = 3  # 3 Lines = 1 Credit
+# ================================
 
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 for d in (OUTDIR, USERDIR, PARTS_DIR):
