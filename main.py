@@ -8,7 +8,7 @@ import requests
 from pathlib import Path
 
 # ============ CONFIG ============
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "ILAGAY_MO_TOKEN_DITO")
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "9179770770:AAEQmIt4y2iByo4Fbu8S18YO-6vUkASMHfg")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "7266947118"))
 CHANNEL_URL = "https://t.me/txtwithinfo"
 TOPUP_CONTACT = "removeingdupAndUrl_bot"
