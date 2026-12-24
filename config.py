@@ -19,9 +19,10 @@ QR_FILE = Path("qr.jpg")
 FEEDBACK_STATE = Path(".feedback_state.json")
 PROFILES_FILE = Path("profiles.json")
 BANNED_FILE = Path("banned.json")
+ADMIN_STATE = Path(".admin_state.json")
 
 DEFAULT_CHUNK_LINES = 50000
-CREDITS_PER_LINE = 20  # 20 Lines = 1 Credit
+LINES_PER_CREDIT = 3  # 3 Lines = 1 Credit
 
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 for d in (OUTDIR, USERDIR, PARTS_DIR):
@@ -177,7 +178,6 @@ def update_profile(user):
 def get_profile(uid):
     return load_profiles().get(str(uid), {})
 
-# ---------- BAN SYSTEM ----------
 def load_banned():
     if not BANNED_FILE.exists():
         return []
@@ -197,17 +197,9 @@ def ban_user(user_id):
     if str(user_id) not in banned:
         banned.append(str(user_id))
         save_banned(banned)
-    # Clear credits & personal files
     c = load_credits()
     c.pop(str(user_id), None)
     save_credits(c)
-    udir = USERDIR / str(user_id)
-    if udir.exists():
-        for p in udir.glob("*.txt"):
-            p.unlink()
-    seen = USERDIR / f".seen_{user_id}.txt"
-    if seen.exists():
-        seen.unlink()
 
 def unban_user(user_id):
     banned = load_banned()
@@ -216,6 +208,17 @@ def unban_user(user_id):
         save_banned(banned)
         return True
     return False
+
+def load_admin_state():
+    if not ADMIN_STATE.exists():
+        return {}
+    try:
+        return json.loads(ADMIN_STATE.read_text())
+    except Exception:
+        return {}
+
+def save_admin_state(s):
+    ADMIN_STATE.write_text(json.dumps(s, indent=2))
 
 URL_RE = re.compile(r"(?:https?://|www\.|t\.me/|telegram\.me/)\S+", re.IGNORECASE)
 
