@@ -1,7 +1,7 @@
 import os, re, json, time, random, string, requests
 from pathlib import Path
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "9179770770:AAGz4Y3SwTte1nWh_CT7wqtIVngAtIe6SJQ")
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "9179770770:AAEsOntesklfjJtaqs7Q_8eDdBAIrjEMa9o")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "7266947118"))
 ADMIN_IDS = [ADMIN_ID]
 BOT_USERNAME = "removeingdupAndUrl_bot"
